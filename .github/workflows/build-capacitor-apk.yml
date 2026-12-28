@@ -58,14 +58,14 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Decode keystore, zipalign, and sign release APK
-        env:
-          ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
+      -       - name: Upload unsigned APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SceneScout-unsigned-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
 
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           LATEST_BT=$(ls "$SDK_DIR/build-tools" | sort -V | tail -n 1)
