@@ -27,7 +27,7 @@ jobs:
           node-version: "24"
 
       - name: Set up JDK (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "21"
@@ -58,20 +58,45 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Sign release APK
-        id: sign_apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: android/app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
-          alias: ${{ secrets.ANDROID_KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          keyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Decode keystore, zipalign, and sign release APK
+        env:
+          ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          LATEST_BT=$(ls "$SDK_DIR/build-tools" | sort -V | tail -n 1)
+          BT_DIR="$SDK_DIR/build-tools/$LATEST_BT"
+          echo "Using Android build-tools: $LATEST_BT"
+
+          mkdir -p release-signed
+          echo "$ANDROID_SIGNING_KEY_BASE64" | tr -d '[:space:]' | base64 -d > release-signed/release.keystore
+
+          RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          fi
+          test -n "$RAW_APK"
+
+          "$BT_DIR/zipalign" -p -f 4 "$RAW_APK" release-signed/aligned.apk
+          "$BT_DIR/apksigner" sign \
+            --ks release-signed/release.keystore \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_STORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out release-signed/SceneScout-signed.apk \
+            release-signed/aligned.apk
+
+          "$BT_DIR/apksigner" verify release-signed/SceneScout-signed.apk
+          rm -f release-signed/release.keystore release-signed/aligned.apk
 
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SceneScout-signed-apk
-          path: ${{ steps.sign_apk.outputs.signedReleaseFile }}
+          path: release-signed/SceneScout-signed.apk
           if-no-files-found: error
           retention-days: 14
