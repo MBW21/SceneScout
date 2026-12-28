@@ -1,4 +1,4 @@
-name: Build Debug Capacitor APK
+name: Build Signed Capacitor APK
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build-signed-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -52,16 +52,50 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Build debug APK with Gradle
+      - name: Build release APK with Gradle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload debug APK artifact
+      - name: Decode keystore, zipalign, and sign release APK
+        env:
+          ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          LATEST_BT=$(ls "$SDK_DIR/build-tools" | sort -V | tail -n 1)
+          BT_DIR="$SDK_DIR/build-tools/$LATEST_BT"
+
+          mkdir -p release-signed
+          printf '%s' "$ANDROID_SIGNING_KEY_BASE64" | tr -d '[:space:]' | base64 -d > release-signed/release.keystore
+
+          RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          fi
+          test -n "$RAW_APK"
+
+          "$BT_DIR/zipalign" -p -f 4 "$RAW_APK" release-signed/aligned.apk
+          "$BT_DIR/apksigner" sign \
+            --ks release-signed/release.keystore \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_STORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out release-signed/SceneScout-signed.apk \
+            release-signed/aligned.apk
+
+          "$BT_DIR/apksigner" verify release-signed/SceneScout-signed.apk
+          rm -f release-signed/release.keystore release-signed/aligned.apk
+
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SceneScout-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: SceneScout-signed-apk
+          path: release-signed/SceneScout-signed.apk
           if-no-files-found: error
           retention-days: 14
