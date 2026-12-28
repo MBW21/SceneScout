@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7 #
+        uses: actions/checkout@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -27,11 +27,10 @@ jobs:
           node-version: "24"
 
       - name: Set up JDK (Temurin)
-        uses: actions/setup-java@v6 #
+        uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "21"
-          cache: "gradle"
 
       - name: Stage web assets into www/
         run: |
@@ -43,7 +42,7 @@ jobs:
           if [ ! -f package.json ]; then
             npm init -y
             npm pkg set name="scenescout" private=true
-            npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android #
+            npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android
           fi
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
             npx cap init "SceneScout" "uk.scenescout.app" --web-dir www
@@ -61,7 +60,7 @@ jobs:
 
       - name: Sign release APK
         id: sign_apk
-        uses: r0adkll/sign-android-release@v1 #
+        uses: r0adkll/sign-android-release@v1
         with:
           releaseDirectory: android/app/build/outputs/apk/release
           signingKeyBase64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
