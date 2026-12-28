@@ -1,4 +1,4 @@
-name: Build Signed Capacitor APK
+name: Build Debug Capacitor APK
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  build-signed-apk:
+  build-debug-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -52,16 +52,16 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Build release APK with Gradle
+      - name: Build debug APK with Gradle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleDebug
 
-      - name: Upload unsigned APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SceneScout-unsigned-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          name: SceneScout-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
