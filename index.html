@@ -9,7 +9,7 @@
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="./manifest.json" />
-  <title>SceneScout</title>
+  <title>SceneScout — v1.2.0</title>
   <style>
     :root {
       --bg: #050507;
@@ -49,7 +49,13 @@
       padding: 16px 0 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .brand h1 { font-size: 1.35rem; letter-spacing: -0.02em; }
+    .version-tag {
+      font-size: 0.72rem; font-weight: 700; color: var(--muted);
+      background: var(--surface-2); border: 1px solid var(--border);
+      padding: 2px 8px; border-radius: 999px;
+    }
     .badge-human {
       display: inline-flex; align-items: center; gap: 6px;
       font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em;
@@ -222,7 +228,10 @@
           <circle cx="32" cy="32" r="6" fill="#e8a838"/>
         </svg>
         <div>
-          <h1>SceneScout</h1>
+          <div class="brand-title-row">
+            <h1>SceneScout</h1>
+            <span id="appVersionBadge" class="version-tag">v1.2.0</span>
+          </div>
           <span class="badge-human">100% Real Human Artists Only</span>
         </div>
       </div>
@@ -371,6 +380,7 @@
         <input id="importBackupFile" type="file" accept=".json,application/json" style="display:none;" />
         <button id="wipeAllBtn" class="btn-danger" type="button">Wipe All Data</button>
       </div>
+      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.0</p>
     </div>
   </div>
 
@@ -413,6 +423,8 @@
     (() => {
       'use strict';
 
+      const APP_VERSION = 'v1.2.0';
+      const STORE_VERSION = 2;
       const STORE_KEY = 'scenescout_v1_state';
       const VALID_MODELS = [
         'gemini-4-hydrogen',
@@ -487,6 +499,8 @@
       ];
 
       const defaultState = {
+        schemaVersion: STORE_VERSION,
+        appVersion: APP_VERSION,
         seeds: [],
         genres: [],
         mode: 'branch',
@@ -507,6 +521,12 @@
 
       const $ = (id) => document.getElementById(id);
 
+      function syncVersionLabels() {
+        document.title = `SceneScout — ${APP_VERSION}`;
+        if ($('appVersionBadge')) $('appVersionBadge').textContent = APP_VERSION;
+        if ($('settingsVersionMeta')) $('settingsVersionMeta').textContent = `Build: ${APP_VERSION}`;
+      }
+
       function loadState() {
         try {
           const raw = localStorage.getItem(STORE_KEY);
@@ -514,6 +534,8 @@
           const parsed = JSON.parse(raw);
           const savedModel = typeof parsed.model === 'string' ? parsed.model : DEFAULT_MODEL;
           return {
+            schemaVersion: STORE_VERSION,
+            appVersion: APP_VERSION,
             seeds: Array.isArray(parsed.seeds) ? parsed.seeds.slice(0, 60) : [],
             genres: Array.isArray(parsed.genres) ? parsed.genres.slice(0, 40) : [],
             mode: ['tight', 'branch', 'wildcard'].includes(parsed.mode) ? parsed.mode : 'branch',
@@ -530,6 +552,8 @@
 
       function saveState() {
         try {
+          state.schemaVersion = STORE_VERSION;
+          state.appVersion = APP_VERSION;
           localStorage.setItem(STORE_KEY, JSON.stringify(state));
         } catch {
           showStatus('Storage limit reached on this device.', true);
@@ -1241,11 +1265,19 @@
       });
 
       $('exportBackupBtn').addEventListener('click', () => {
-        const exportObj = { seeds: state.seeds, genres: state.genres, crate: state.crate, mode: state.mode, vibe: state.vibe };
+        const exportObj = {
+          appVersion: APP_VERSION,
+          schemaVersion: STORE_VERSION,
+          seeds: state.seeds,
+          genres: state.genres,
+          crate: state.crate,
+          mode: state.mode,
+          vibe: state.vibe
+        };
         const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = 'scenescout-backup.json';
+        a.download = `scenescout-backup-${APP_VERSION}.json`;
         a.click();
         URL.revokeObjectURL(a.href);
       });
@@ -1320,6 +1352,7 @@
         });
       }
 
+      syncVersionLabels();
       renderSelectors();
       renderCrate();
       renderResults();
