@@ -9,7 +9,7 @@
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="./manifest.json" />
-  <title>SceneScout — v1.2.0</title>
+  <title>SceneScout — v1.2.1</title>
   <style>
     :root {
       --bg: #050507;
@@ -230,7 +230,7 @@
         <div>
           <div class="brand-title-row">
             <h1>SceneScout</h1>
-            <span id="appVersionBadge" class="version-tag">v1.2.0</span>
+            <span id="appVersionBadge" class="version-tag">v1.2.1</span>
           </div>
           <span class="badge-human">100% Real Human Artists Only</span>
         </div>
@@ -380,7 +380,7 @@
         <input id="importBackupFile" type="file" accept=".json,application/json" style="display:none;" />
         <button id="wipeAllBtn" class="btn-danger" type="button">Wipe All Data</button>
       </div>
-      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.0</p>
+      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.1</p>
     </div>
   </div>
 
@@ -423,8 +423,8 @@
     (() => {
       'use strict';
 
-      const APP_VERSION = 'v1.2.0';
-      const STORE_VERSION = 2;
+      const APP_VERSION = 'v1.2.1';
+      const STORE_VERSION = 3;
       const STORE_KEY = 'scenescout_v1_state';
       const VALID_MODELS = [
         'gemini-4-hydrogen',
@@ -725,7 +725,7 @@
           .slice(0, expandGenres ? 25 : 10);
 
         genrePool.forEach((g) => {
-          qG.appendChild(makeChip(g, false, () => {
+          qG.appendChild(makeChip(g.name, false, () => {
             addGenre(g.name);
           }));
         });
