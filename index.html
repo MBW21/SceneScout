@@ -9,7 +9,7 @@
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="./manifest.json" />
-  <title>SceneScout — v1.2.2</title>
+  <title>SceneScout — v1.2.3</title>
   <style>
     :root {
       --bg: #050507;
@@ -230,7 +230,7 @@
         <div>
           <div class="brand-title-row">
             <h1>SceneScout</h1>
-            <span id="appVersionBadge" class="version-tag">v1.2.2</span>
+            <span id="appVersionBadge" class="version-tag">v1.2.3</span>
           </div>
           <span class="badge-human">100% Real Human Artists Only</span>
         </div>
@@ -381,7 +381,7 @@
         <input id="importBackupFile" type="file" accept=".json,application/json" style="display:none;" />
         <button id="wipeAllBtn" class="btn-danger" type="button">Wipe All Data</button>
       </div>
-      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.2</p>
+      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.3</p>
     </div>
   </div>
 
@@ -424,8 +424,8 @@
     (() => {
       'use strict';
 
-      const APP_VERSION = 'v1.2.2';
-      const STORE_VERSION = 4;
+      const APP_VERSION = 'v1.2.3';
+      const STORE_VERSION = 5;
       const STORE_KEY = 'scenescout_v1_state';
       const REQUEST_TIMEOUT_MS = 25000;
       const VALID_MODELS = [
@@ -1041,34 +1041,58 @@
 
         const modeConfig = {
           tight: {
-            temp: 0.3,
+            temp: 0.4,
             desc:
-              'STRICTLY direct sonic peers, exact same era/region/scene, shared band members, or immediate contemporaries. Avoid distant genres or modern revivals.'
+              'Direct sonic peers, same era/region/scene, shared band members, or immediate contemporaries.'
           },
           branch: {
-            temp: 0.8,
+            temp: 0.9,
             desc:
-              'Wider scene connections: shared producers, record labels, direct influences, and sibling movements from nearby eras or regions.'
+              'Wider scene connections: shared producers, labels, direct influences, and sibling movements from nearby eras or regions.'
           },
           wildcard: {
             temp: 1.2,
             desc:
-              'BOLD cross-genre, cross-era, and cross-culture leaps. Do NOT pick obvious contemporaries or the same primary genre as the seeds. Link artists through unexpected rhythmic DNA, mood, production spirit, or sampling/lyrical lineage.'
+              'Bold cross-genre, cross-era, and cross-culture leaps. Avoid obvious contemporaries or the same primary genre as the seeds.'
           }
         }[state.mode];
+
+        // Exclude seeds, currently displayed discoveries, and saved crate artists
+        const seenSet = new Set();
+        const excludeList = [];
+        [
+          ...state.seeds,
+          ...state.results.map((r) => r.artist),
+          ...state.crate.map((c) => c.artist)
+        ].forEach((name) => {
+          const clean = cleanText(name, 80);
+          if (clean && !seenSet.has(clean.toLowerCase())) {
+            seenSet.add(clean.toLowerCase());
+            excludeList.push(clean);
+          }
+        });
+
+        const latestSeeds = state.seeds.slice(-3);
+        const latestGenres = state.genres.slice(-3);
+        const variationTag = Math.floor(Math.random() * 10000);
 
         const systemInstruction =
           'You are SceneScout, an expert human music historian. ' +
           'STRICT RULE: Recommend ONLY verified real human musicians and bands. ' +
           'NEVER recommend AI-generated, virtual, synthetic, or algorithmic ghost artists. ' +
-          'Keep explanations concise (under 18 words each).';
+          'Return 6 DISTINCT artists that have NOT appeared in the exclusion list. ' +
+          'Spread picks across ALL provided seed artists and genres—do not anchor on just one famous band. ' +
+          'Keep each explanation concise (under 18 words).';
 
         const prompt =
-          `Seeds: ${state.seeds.join(', ') || 'None'}\n` +
-          `Genres: ${state.genres.join(', ') || 'None'}\n` +
+          `Total Seed Artists (${state.seeds.length}): ${state.seeds.join(', ') || 'None'}\n` +
+          `Most recently added seeds (give extra weight): ${latestSeeds.join(', ') || 'None'}\n` +
+          `Total Genres/Scenes (${state.genres.length}): ${state.genres.join(', ') || 'None'}\n` +
+          `Most recently added genres (give extra weight): ${latestGenres.join(', ') || 'None'}\n` +
           `Mode: ${state.mode.toUpperCase()} — ${modeConfig.desc}\n` +
-          `Vibe: ${state.vibe || 'Open'}\n` +
-          `Exclude: ${state.seeds.join(', ') || 'None'}.`;
+          `Vibe/context: ${state.vibe || 'Open exploration'}\n` +
+          `Strictly EXCLUDE these artists: ${excludeList.join(', ') || 'None'}\n` +
+          `Variety request ID: ${variationTag} (choose a fresh, less-obvious slice of the scene).`;
 
         try {
           const activeModel = VALID_MODELS.includes(state.model) ? state.model : DEFAULT_MODEL;
