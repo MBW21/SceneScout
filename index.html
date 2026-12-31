@@ -9,7 +9,7 @@
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="./manifest.json" />
-  <title>SceneScout — v1.2.3</title>
+  <title>SceneScout — v1.2.4</title>
   <style>
     :root {
       --bg: #050507;
@@ -230,7 +230,7 @@
         <div>
           <div class="brand-title-row">
             <h1>SceneScout</h1>
-            <span id="appVersionBadge" class="version-tag">v1.2.3</span>
+            <span id="appVersionBadge" class="version-tag">v1.2.4</span>
           </div>
           <span class="badge-human">100% Real Human Artists Only</span>
         </div>
@@ -312,7 +312,7 @@
         <h2 id="clearTitle">Clear Local Data</h2>
         <button class="btn-sm" data-close="clearOverlay" type="button">Close</button>
       </div>
-      <p class="muted">Choose what to wipe on this device. Your Gemini API key and Crate stay intact unless you pick full wipe.</p>
+      <p class="muted">Choose what to wipe for profile <strong id="clearProfileLabel">default</strong>. Your Gemini API key and Crate stay intact unless you pick full wipe.</p>
       <div class="clear-grid">
         <button id="wipeBandsBtn" class="clear-option" type="button">
           <div>
@@ -338,7 +338,7 @@
         <button id="wipeEverythingBtn" class="clear-option btn-danger" type="button">
           <div>
             <strong>Wipe Everything</strong>
-            <small>Deletes seeds, genres, vibe, results, crate, and saved API key</small>
+            <small>Deletes seeds, genres, vibe, results, crate, history, and saved API key</small>
           </div>
           <span>Reset</span>
         </button>
@@ -354,8 +354,13 @@
         <button class="btn-sm" data-close="settingsOverlay" type="button">Close</button>
       </div>
       <p class="muted" style="margin-bottom:12px;">
-        Zero personal data is collected. Your Gemini API key is saved only on this device and sent strictly to Google's API over HTTPS.
+        Zero personal data is collected or shared. Each profile slot isolates its own localStorage state, seen history, crate, and BYOK Gemini key. No shared cache or other users' data is ever used.
       </p>
+      <div class="field">
+        <label for="profileInput">Isolated Profile Slot (for &lt;5-user sharing)</label>
+        <input id="profileInput" type="text" placeholder="default" maxlength="32" autocomplete="off" spellcheck="false" />
+        <small class="muted">Tip: share <code>?profile=friend1</code> or switch here so separate users don't collide on one browser.</small>
+      </div>
       <div class="field">
         <label for="apiKeyInput">Gemini API Key (BYOK)</label>
         <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false" />
@@ -370,7 +375,7 @@
         </select>
       </div>
       <div class="modal-actions">
-        <button id="saveSettingsBtn" class="btn-primary" type="button">Save Key</button>
+        <button id="saveSettingsBtn" class="btn-primary" type="button">Save Settings</button>
         <button id="clearKeyBtn" type="button">Clear Key</button>
       </div>
       <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
@@ -381,7 +386,7 @@
         <input id="importBackupFile" type="file" accept=".json,application/json" style="display:none;" />
         <button id="wipeAllBtn" class="btn-danger" type="button">Wipe All Data</button>
       </div>
-      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.3</p>
+      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.4</p>
     </div>
   </div>
 
@@ -416,7 +421,7 @@
       <h2>Saved Crate</h2>
       <button id="closeCrateBtn" class="btn-sm" type="button">Close</button>
     </div>
-    <p class="muted" style="margin-bottom:12px;">Stored locally on your device.</p>
+    <p class="muted" style="margin-bottom:12px;">Stored locally for profile <strong id="crateProfileLabel">default</strong>.</p>
     <div id="crateList"></div>
   </aside>
 
@@ -424,9 +429,11 @@
     (() => {
       'use strict';
 
-      const APP_VERSION = 'v1.2.3';
-      const STORE_VERSION = 5;
-      const STORE_KEY = 'scenescout_v1_state';
+      const APP_VERSION = 'v1.2.4';
+      const STORE_VERSION = 6;
+      const STORE_PREFIX = 'scenescout_v1_state_';
+      const ACTIVE_PROFILE_KEY = 'scenescout_active_profile';
+      const MAX_SEEN_HISTORY = 120;
       const REQUEST_TIMEOUT_MS = 25000;
       const VALID_MODELS = [
         'gemini-3.5-flash-lite',
@@ -500,6 +507,38 @@
         'Experimental', 'Art Pop', 'Noise Pop', 'Punk', 'Goth Rock', 'House', 'Fusion'
       ];
 
+      function sanitizeProfile(raw) {
+        const cleaned = String(raw || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+        return cleaned || 'default';
+      }
+
+      function resolveInitialProfile() {
+        const params = new URLSearchParams(window.location.search);
+        const queryProfile = params.get('profile');
+        if (queryProfile) {
+          const p = sanitizeProfile(queryProfile);
+          try { localStorage.setItem(ACTIVE_PROFILE_KEY, p); } catch {}
+          return p;
+        }
+        const hashMatch = window.location.hash.match(/profile=([a-z0-9_-]+)/i);
+        if (hashMatch) {
+          const p = sanitizeProfile(hashMatch[1]);
+          try { localStorage.setItem(ACTIVE_PROFILE_KEY, p); } catch {}
+          return p;
+        }
+        try {
+          return sanitizeProfile(localStorage.getItem(ACTIVE_PROFILE_KEY) || 'default');
+        } catch {
+          return 'default';
+        }
+      }
+
+      let activeProfile = resolveInitialProfile();
+
+      function storeKeyFor(profile) {
+        return `${STORE_PREFIX}${sanitizeProfile(profile)}`;
+      }
+
       const defaultState = {
         schemaVersion: STORE_VERSION,
         appVersion: APP_VERSION,
@@ -508,12 +547,13 @@
         mode: 'branch',
         vibe: '',
         crate: [],
+        seenHistory: [],
         apiKey: '',
         model: DEFAULT_MODEL,
         results: []
       };
 
-      let state = loadState();
+      let state = loadState(activeProfile);
       let expandArtists = false;
       let expandGenres = false;
       let parsedImport = [];
@@ -528,12 +568,15 @@
       function syncVersionLabels() {
         document.title = `SceneScout — ${APP_VERSION}`;
         if ($('appVersionBadge')) $('appVersionBadge').textContent = APP_VERSION;
-        if ($('settingsVersionMeta')) $('settingsVersionMeta').textContent = `Build: ${APP_VERSION}`;
+        if ($('settingsVersionMeta')) $('settingsVersionMeta').textContent = `Build: ${APP_VERSION} · Profile: ${activeProfile}`;
+        if ($('clearProfileLabel')) $('clearProfileLabel').textContent = activeProfile;
+        if ($('crateProfileLabel')) $('crateProfileLabel').textContent = activeProfile;
       }
 
-      function loadState() {
+      function loadState(profile) {
         try {
-          const raw = localStorage.getItem(STORE_KEY);
+          const key = storeKeyFor(profile);
+          const raw = localStorage.getItem(key);
           if (!raw) return { ...defaultState };
           const parsed = JSON.parse(raw);
           const savedModel = typeof parsed.model === 'string' ? parsed.model : DEFAULT_MODEL;
@@ -545,6 +588,7 @@
             mode: ['tight', 'branch', 'wildcard'].includes(parsed.mode) ? parsed.mode : 'branch',
             vibe: typeof parsed.vibe === 'string' ? parsed.vibe.slice(0, 160) : '',
             crate: Array.isArray(parsed.crate) ? parsed.crate.slice(0, 200) : [],
+            seenHistory: Array.isArray(parsed.seenHistory) ? parsed.seenHistory.slice(0, MAX_SEEN_HISTORY) : [],
             apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
             model: VALID_MODELS.includes(savedModel) ? savedModel : DEFAULT_MODEL,
             results: Array.isArray(parsed.results) ? parsed.results.slice(0, 12) : []
@@ -558,10 +602,23 @@
         try {
           state.schemaVersion = STORE_VERSION;
           state.appVersion = APP_VERSION;
-          localStorage.setItem(STORE_KEY, JSON.stringify(state));
+          localStorage.setItem(ACTIVE_PROFILE_KEY, activeProfile);
+          localStorage.setItem(storeKeyFor(activeProfile), JSON.stringify(state));
         } catch {
           showStatus('Storage limit reached on this device.', true);
         }
+      }
+
+      function switchProfile(nextProfile) {
+        const clean = sanitizeProfile(nextProfile);
+        activeProfile = clean;
+        try { localStorage.setItem(ACTIVE_PROFILE_KEY, clean); } catch {}
+        state = loadState(clean);
+        syncVersionLabels();
+        renderSelectors();
+        renderCrate();
+        renderResults();
+        showStatus(`Switched to isolated profile "${clean}".`);
       }
 
       function cleanText(str, max = 120) {
@@ -702,9 +759,7 @@
           .slice(0, expandArtists ? 25 : 8);
 
         artistPool.forEach((a) => {
-          qA.appendChild(makeChip(a.name, false, () => {
-            addSeed(a.name);
-          }));
+          qA.appendChild(makeChip(a.name, false, () => addSeed(a.name)));
         });
 
         const genrePool = ALL_GENRES
@@ -729,9 +784,7 @@
           .slice(0, expandGenres ? 25 : 10);
 
         genrePool.forEach((g) => {
-          qG.appendChild(makeChip(g.name, false, () => {
-            addGenre(g.name);
-          }));
+          qG.appendChild(makeChip(g.name, false, () => addGenre(g.name)));
         });
 
         $('toggleArtistsBtn').textContent = expandArtists ? 'Collapse' : 'Show 25';
@@ -855,21 +908,12 @@
           const lines = [];
           let current = '';
           words.forEach((word) => {
-            if (!current) {
-              current = word;
-            } else if ((current + ' ' + word).length <= maxChars) {
-              current += ' ' + word;
-            } else {
-              lines.push(current);
-              current = word;
-            }
+            if (!current) current = word;
+            else if ((current + ' ' + word).length <= maxChars) current += ' ' + word;
+            else { lines.push(current); current = word; }
           });
           if (current) lines.push(current);
-
-          const startY = centerVertically
-            ? y - ((lines.length - 1) * lineHeight) / 2
-            : y;
-
+          const startY = centerVertically ? y - ((lines.length - 1) * lineHeight) / 2 : y;
           const t = mk('text', { ...attrs, x, y: startY });
           lines.forEach((line, i) => {
             const span = mk('tspan', { x, dy: i === 0 ? 0 : lineHeight });
@@ -882,17 +926,12 @@
         const cx = 400, cy = 235;
         const seeds = state.seeds.length ? state.seeds : ['Your Scene'];
         const recs = state.results.slice(0, 6);
-
         const seedRadius = seeds.length === 1 ? 0 : Math.min(115, 58 + seeds.length * 7);
         const seedNodeR = seeds.length > 8 ? 20 : 25;
 
         const seedNodes = seeds.map((name, i) => {
           const angle = (Math.PI * 2 * i) / seeds.length - Math.PI / 2;
-          return {
-            name,
-            x: cx + Math.cos(angle) * seedRadius,
-            y: cy + Math.sin(angle) * seedRadius
-          };
+          return { name, x: cx + Math.cos(angle) * seedRadius, y: cy + Math.sin(angle) * seedRadius };
         });
 
         const recNodes = recs.map((rec, i) => {
@@ -910,30 +949,14 @@
 
         seedNodes.forEach((sn) => {
           svg.appendChild(mk('circle', { cx: sn.x, cy: sn.y, r: seedNodeR, fill: '#e8a838' }));
-          addWrappedText(
-            sn.name,
-            sn.x,
-            sn.y + 3,
-            seeds.length > 8 ? 8 : 10,
-            { 'text-anchor': 'middle', fill: '#050507', 'font-size': seeds.length > 8 ? 8.5 : 9.5, 'font-weight': 700 },
-            10,
-            true
-          );
+          addWrappedText(sn.name, sn.x, sn.y + 3, seeds.length > 8 ? 8 : 10,
+            { 'text-anchor': 'middle', fill: '#050507', 'font-size': seeds.length > 8 ? 8.5 : 9.5, 'font-weight': 700 }, 10, true);
         });
 
         recNodes.forEach((rn) => {
-          svg.appendChild(mk('circle', {
-            cx: rn.x, cy: rn.y, r: 19, fill: '#171922', stroke: '#e8a838', 'stroke-width': 2
-          }));
-          addWrappedText(
-            rn.rec.artist,
-            rn.x,
-            rn.y + 32,
-            16,
-            { 'text-anchor': 'middle', fill: '#f3f4f6', 'font-size': 11, 'font-weight': 600 },
-            13,
-            false
-          );
+          svg.appendChild(mk('circle', { cx: rn.x, cy: rn.y, r: 19, fill: '#171922', stroke: '#e8a838', 'stroke-width': 2 }));
+          addWrappedText(rn.rec.artist, rn.x, rn.y + 32, 16,
+            { 'text-anchor': 'middle', fill: '#f3f4f6', 'font-size': 11, 'font-weight': 600 }, 13, false);
         });
       }
 
@@ -942,13 +965,8 @@
         const map = $('mapWrap');
         $('viewCardsBtn').classList.toggle('active', currentView === 'cards');
         $('viewMapBtn').classList.toggle('active', currentView === 'map');
-        if (currentView === 'cards') {
-          cards.style.display = 'grid';
-          map.style.display = 'none';
-        } else {
-          cards.style.display = 'none';
-          map.style.display = 'block';
-        }
+        cards.style.display = currentView === 'cards' ? 'grid' : 'none';
+        map.style.display = currentView === 'map' ? 'block' : 'none';
       }
 
       function renderCrate() {
@@ -997,9 +1015,20 @@
       }
 
       function cancelScout() {
-        if (activeScoutController) {
-          activeScoutController.abort();
-        }
+        if (activeScoutController) activeScoutController.abort();
+      }
+
+      function recordSeenArtists(artists) {
+        const existing = Array.isArray(state.seenHistory) ? [...state.seenHistory] : [];
+        const lowerExisting = new Set(existing.map((a) => a.toLowerCase()));
+        artists.forEach((name) => {
+          const clean = cleanText(name, 80);
+          if (clean && !lowerExisting.has(clean.toLowerCase())) {
+            lowerExisting.add(clean.toLowerCase());
+            existing.unshift(clean);
+          }
+        });
+        state.seenHistory = existing.slice(0, MAX_SEEN_HISTORY);
       }
 
       async function scoutScene() {
@@ -1040,30 +1069,18 @@
         }, REQUEST_TIMEOUT_MS);
 
         const modeConfig = {
-          tight: {
-            temp: 0.4,
-            desc:
-              'Direct sonic peers, same era/region/scene, shared band members, or immediate contemporaries.'
-          },
-          branch: {
-            temp: 0.9,
-            desc:
-              'Wider scene connections: shared producers, labels, direct influences, and sibling movements from nearby eras or regions.'
-          },
-          wildcard: {
-            temp: 1.2,
-            desc:
-              'Bold cross-genre, cross-era, and cross-culture leaps. Avoid obvious contemporaries or the same primary genre as the seeds.'
-          }
+          tight: { temp: 0.4, desc: 'Direct sonic peers, same era/region/scene, shared band members, or immediate contemporaries.' },
+          branch: { temp: 0.9, desc: 'Wider scene connections: shared producers, labels, direct influences, and sibling movements from nearby eras or regions.' },
+          wildcard: { temp: 1.2, desc: 'Bold cross-genre, cross-era, and cross-culture leaps. Avoid obvious contemporaries or the same primary genre as the seeds.' }
         }[state.mode];
 
-        // Exclude seeds, currently displayed discoveries, and saved crate artists
         const seenSet = new Set();
         const excludeList = [];
         [
           ...state.seeds,
           ...state.results.map((r) => r.artist),
-          ...state.crate.map((c) => c.artist)
+          ...state.crate.map((c) => c.artist),
+          ...(state.seenHistory || [])
         ].forEach((name) => {
           const clean = cleanText(name, 80);
           if (clean && !seenSet.has(clean.toLowerCase())) {
@@ -1080,6 +1097,7 @@
           'You are SceneScout, an expert human music historian. ' +
           'STRICT RULE: Recommend ONLY verified real human musicians and bands. ' +
           'NEVER recommend AI-generated, virtual, synthetic, or algorithmic ghost artists. ' +
+          'Base picks strictly on the user-supplied seeds, genres, and vibe—never on external popularity lists or other users. ' +
           'Return 6 DISTINCT artists that have NOT appeared in the exclusion list. ' +
           'Spread picks across ALL provided seed artists and genres—do not anchor on just one famous band. ' +
           'Keep each explanation concise (under 18 words).';
@@ -1091,7 +1109,7 @@
           `Most recently added genres (give extra weight): ${latestGenres.join(', ') || 'None'}\n` +
           `Mode: ${state.mode.toUpperCase()} — ${modeConfig.desc}\n` +
           `Vibe/context: ${state.vibe || 'Open exploration'}\n` +
-          `Strictly EXCLUDE these artists: ${excludeList.join(', ') || 'None'}\n` +
+          `Strictly EXCLUDE these artists: ${excludeList.slice(0, 140).join(', ') || 'None'}\n` +
           `Variety request ID: ${variationTag} (choose a fresh, less-obvious slice of the scene).`;
 
         try {
@@ -1100,6 +1118,7 @@
           const res = await fetch(url, {
             method: 'POST',
             signal: controller.signal,
+            cache: 'no-store',
             headers: {
               'Content-Type': 'application/json',
               'x-goog-api-key': cleanKey
@@ -1131,11 +1150,7 @@
 
           const rawBody = await res.text();
           let data = {};
-          try {
-            data = rawBody ? JSON.parse(rawBody) : {};
-          } catch {
-            data = {};
-          }
+          try { data = rawBody ? JSON.parse(rawBody) : {}; } catch { data = {}; }
 
           if (!res.ok) {
             const detail = data?.error?.message || rawBody || `API returned status ${res.status}`;
@@ -1145,9 +1160,8 @@
           const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
           const cleaned = rawText.replace(/```json|```/g, '').trim();
           const parsed = JSON.parse(cleaned);
-          if (!Array.isArray(parsed) || !parsed.length) {
-            throw new Error('Unexpected response format.');
-          }
+          if (!Array.isArray(parsed) || !parsed.length) throw new Error('Unexpected response format.');
+
           state.results = parsed.slice(0, 6).map((item) => ({
             artist: cleanText(item.artist, 80),
             connectionType: cleanText(item.connectionType, 32),
@@ -1155,6 +1169,7 @@
             startTrack: cleanText(item.startTrack, 90)
           })).filter((r) => r.artist);
 
+          recordSeenArtists(state.results.map((r) => r.artist));
           saveState();
           clearStatus();
           renderResults();
@@ -1171,13 +1186,8 @@
           }
         } finally {
           clearInterval(tickId);
-          if (activeScoutTimer !== null) {
-            clearTimeout(activeScoutTimer);
-            activeScoutTimer = null;
-          }
-          if (activeScoutController === controller) {
-            activeScoutController = null;
-          }
+          if (activeScoutTimer !== null) { clearTimeout(activeScoutTimer); activeScoutTimer = null; }
+          if (activeScoutController === controller) activeScoutController = null;
           btn.disabled = false;
           btn.textContent = 'Scout the Scene';
           cancelBtn.style.display = 'none';
@@ -1196,10 +1206,7 @@
           else if (trimmed.includes(',')) {
             trimmed.split(',').forEach((part) => {
               const p = cleanText(part.replace(/^["']|["']$/g, ''), 70);
-              if (p && p.length > 1 && !seen.has(p.toLowerCase())) {
-                seen.add(p.toLowerCase());
-                out.push(p);
-              }
+              if (p && p.length > 1 && !seen.has(p.toLowerCase())) { seen.add(p.toLowerCase()); out.push(p); }
             });
             return;
           }
@@ -1217,10 +1224,7 @@
         wrap.textContent = '';
         $('parsedCount').textContent = String(parsedImport.length);
         parsedImport.forEach((name, idx) => {
-          wrap.appendChild(makeChip(name, true, () => {
-            parsedImport.splice(idx, 1);
-            renderImportPreview();
-          }));
+          wrap.appendChild(makeChip(name, true, () => { parsedImport.splice(idx, 1); renderImportPreview(); }));
         });
       }
 
@@ -1235,62 +1239,28 @@
         const prevResults = [...state.results];
 
         if (scope === 'bands') {
-          state.seeds = [];
-          saveState();
-          renderSelectors();
-          renderSceneMap();
+          state.seeds = []; saveState(); renderSelectors(); renderSceneMap();
           showStatus('Cleared seed bands.', false, prevSeeds.length ? {
-            label: 'Undo',
-            durationMs: 10000,
-            onUndo: () => {
-              state.seeds = prevSeeds;
-              saveState();
-              renderSelectors();
-              renderSceneMap();
-              showStatus('Restored seed bands.');
-            }
+            label: 'Undo', durationMs: 10000,
+            onUndo: () => { state.seeds = prevSeeds; saveState(); renderSelectors(); renderSceneMap(); showStatus('Restored seed bands.'); }
           } : null);
         } else if (scope === 'scene') {
-          state.genres = [];
-          saveState();
-          renderSelectors();
+          state.genres = []; saveState(); renderSelectors();
           showStatus('Cleared scene genres.', false, prevGenres.length ? {
-            label: 'Undo',
-            durationMs: 10000,
-            onUndo: () => {
-              state.genres = prevGenres;
-              saveState();
-              renderSelectors();
-              showStatus('Restored scene genres.');
-            }
+            label: 'Undo', durationMs: 10000,
+            onUndo: () => { state.genres = prevGenres; saveState(); renderSelectors(); showStatus('Restored scene genres.'); }
           } : null);
         } else if (scope === 'both') {
-          state.seeds = [];
-          state.genres = [];
-          state.results = [];
-          saveState();
-          renderSelectors();
-          renderResults();
+          state.seeds = []; state.genres = []; state.results = []; saveState(); renderSelectors(); renderResults();
           showStatus('Cleared bands, scene genres, and discoveries.', false, (prevSeeds.length || prevGenres.length || prevResults.length) ? {
-            label: 'Undo',
-            durationMs: 10000,
-            onUndo: () => {
-              state.seeds = prevSeeds;
-              state.genres = prevGenres;
-              state.results = prevResults;
-              saveState();
-              renderSelectors();
-              renderResults();
-              showStatus('Restored bands, scene genres, and discoveries.');
-            }
+            label: 'Undo', durationMs: 10000,
+            onUndo: () => { state.seeds = prevSeeds; state.genres = prevGenres; state.results = prevResults; saveState(); renderSelectors(); renderResults(); showStatus('Restored bands, scene genres, and discoveries.'); }
           } : null);
         } else if (scope === 'everything') {
-          localStorage.removeItem(STORE_KEY);
+          localStorage.removeItem(storeKeyFor(activeProfile));
           state = { ...defaultState };
-          renderSelectors();
-          renderCrate();
-          renderResults();
-          showStatus('Wiped all local data including API key and crate.');
+          renderSelectors(); renderCrate(); renderResults();
+          showStatus(`Wiped all local data for profile "${activeProfile}".`);
         }
         $('clearOverlay').classList.remove('open');
       }
@@ -1305,43 +1275,39 @@
       $('toggleGenresBtn').addEventListener('click', () => { expandGenres = !expandGenres; renderSelectors(); });
 
       document.querySelectorAll('.dial-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          state.mode = btn.dataset.mode;
-          saveState(); renderSelectors();
-        });
+        btn.addEventListener('click', () => { state.mode = btn.dataset.mode; saveState(); renderSelectors(); });
       });
 
-      $('vibeInput').addEventListener('input', (e) => {
-        state.vibe = e.target.value.slice(0, 160);
-        saveState();
-        renderSelectors();
-      });
+      $('vibeInput').addEventListener('input', (e) => { state.vibe = e.target.value.slice(0, 160); saveState(); renderSelectors(); });
 
       $('scoutBtn').addEventListener('click', scoutScene);
       $('cancelScoutBtn').addEventListener('click', cancelScout);
       $('viewCardsBtn').addEventListener('click', () => { currentView = 'cards'; applyView(); });
       $('viewMapBtn').addEventListener('click', () => { currentView = 'map'; applyView(); });
 
-      $('openClearBtn').addEventListener('click', () => {
-        syncClearCounts();
-        $('clearOverlay').classList.add('open');
-      });
+      $('openClearBtn').addEventListener('click', () => { syncClearCounts(); $('clearOverlay').classList.add('open'); });
       $('wipeBandsBtn').addEventListener('click', () => applyClearAction('bands'));
       $('wipeSceneBtn').addEventListener('click', () => applyClearAction('scene'));
       $('wipeBothBtn').addEventListener('click', () => applyClearAction('both'));
       $('wipeEverythingBtn').addEventListener('click', () => applyClearAction('everything'));
 
       $('openSettingsBtn').addEventListener('click', () => {
+        $('profileInput').value = activeProfile;
         $('apiKeyInput').value = state.apiKey;
         $('modelSelect').value = state.model;
         $('settingsOverlay').classList.add('open');
       });
       $('saveSettingsBtn').addEventListener('click', () => {
+        const requestedProfile = sanitizeProfile($('profileInput').value);
         state.apiKey = $('apiKeyInput').value.trim();
         state.model = $('modelSelect').value;
         saveState();
         $('settingsOverlay').classList.remove('open');
-        showStatus('Settings saved locally on this device.');
+        if (requestedProfile !== activeProfile) {
+          switchProfile(requestedProfile);
+        } else {
+          showStatus('Settings saved locally on this device.');
+        }
       });
       $('clearKeyBtn').addEventListener('click', () => {
         state.apiKey = '';
@@ -1354,16 +1320,18 @@
         const exportObj = {
           appVersion: APP_VERSION,
           schemaVersion: STORE_VERSION,
+          profile: activeProfile,
           seeds: state.seeds,
           genres: state.genres,
           crate: state.crate,
+          seenHistory: state.seenHistory,
           mode: state.mode,
           vibe: state.vibe
         };
         const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `scenescout-backup-${APP_VERSION}.json`;
+        a.download = `scenescout-${activeProfile}-${APP_VERSION}.json`;
         a.click();
         URL.revokeObjectURL(a.href);
       });
@@ -1378,9 +1346,10 @@
             if (Array.isArray(obj.seeds)) state.seeds = obj.seeds.slice(0, 60).map((s) => cleanText(s, 80));
             if (Array.isArray(obj.genres)) state.genres = obj.genres.slice(0, 40).map((g) => cleanText(g, 60));
             if (Array.isArray(obj.crate)) state.crate = obj.crate.slice(0, 200);
+            if (Array.isArray(obj.seenHistory)) state.seenHistory = obj.seenHistory.slice(0, MAX_SEEN_HISTORY).map((s) => cleanText(s, 80));
             saveState(); renderSelectors(); renderCrate(); renderSceneMap();
             $('settingsOverlay').classList.remove('open');
-            showStatus('Backup restored locally.');
+            showStatus(`Backup restored locally for profile "${activeProfile}".`);
           } catch {
             showStatus('Invalid backup JSON file.', true);
           }
@@ -1398,10 +1367,7 @@
         renderImportPreview();
         $('importOverlay').classList.add('open');
       });
-      $('importText').addEventListener('input', (e) => {
-        parsedImport = parseImportText(e.target.value);
-        renderImportPreview();
-      });
+      $('importText').addEventListener('input', (e) => { parsedImport = parseImportText(e.target.value); renderImportPreview(); });
       $('importFileInput').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -1413,15 +1379,8 @@
         };
         reader.readAsText(file);
       });
-      $('importAddBtn').addEventListener('click', () => {
-        parsedImport.forEach(addSeed);
-        $('importOverlay').classList.remove('open');
-      });
-      $('importReplaceBtn').addEventListener('click', () => {
-        state.seeds = [];
-        parsedImport.forEach(addSeed);
-        $('importOverlay').classList.remove('open');
-      });
+      $('importAddBtn').addEventListener('click', () => { parsedImport.forEach(addSeed); $('importOverlay').classList.remove('open'); });
+      $('importReplaceBtn').addEventListener('click', () => { state.seeds = []; parsedImport.forEach(addSeed); $('importOverlay').classList.remove('open'); });
 
       $('openCrateBtn').addEventListener('click', () => { renderCrate(); $('crateDrawer').classList.add('open'); });
       $('closeCrateBtn').addEventListener('click', () => $('crateDrawer').classList.remove('open'));
@@ -1432,9 +1391,7 @@
 
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').then((reg) => {
-            reg.update().catch(() => {});
-          }).catch(() => {});
+          navigator.serviceWorker.register('./sw.js').then((reg) => reg.update().catch(() => {})).catch(() => {});
         });
       }
 
