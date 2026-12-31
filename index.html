@@ -9,7 +9,7 @@
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="./manifest.json" />
-  <title>SceneScout — v1.2.4</title>
+  <title>SceneScout — v1.2.7</title>
   <style>
     :root {
       --bg: #050507;
@@ -142,13 +142,10 @@
       border-color: var(--accent); color: var(--accent); background: var(--accent-dim);
     }
 
-    .view-bar {
+    .results-head {
       display: flex; align-items: center; justify-content: space-between;
       margin-top: 16px; gap: 8px; flex-wrap: wrap;
     }
-    .toggle-group { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
-    .toggle-group button { border: none; background: transparent; min-height: 36px; border-radius: 8px; }
-    .toggle-group button.active { background: var(--accent); color: #0b0b0e; }
 
     .grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
@@ -176,12 +173,6 @@
       padding: 6px 10px; border-radius: 8px; min-height: 34px; display: inline-flex; align-items: center;
     }
     .link-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-    #mapWrap {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); margin-top: 12px; overflow: hidden; display: none;
-    }
-    #mapWrap svg { width: 100%; height: 480px; display: block; background: var(--bg); }
 
     .overlay {
       position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78);
@@ -211,11 +202,16 @@
       transition: transform 0.2s ease; z-index: 60;
     }
     .drawer.open { transform: translateX(0); }
-    .crate-item {
+    .collection-controls {
+      display: flex; gap: 8px; margin-bottom: 12px;
+    }
+    .collection-controls input { flex: 1; min-width: 0; }
+    .collection-controls select { width: auto; min-width: 122px; }
+    .collection-item {
       border: 1px solid var(--border); border-radius: 10px; padding: 10px;
       margin-bottom: 8px; background: var(--bg);
     }
-    .crate-item-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .collection-item-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   </style>
 </head>
 <body>
@@ -230,13 +226,13 @@
         <div>
           <div class="brand-title-row">
             <h1>SceneScout</h1>
-            <span id="appVersionBadge" class="version-tag">v1.2.4</span>
+            <span id="appVersionBadge" class="version-tag">v1.2.7</span>
           </div>
           <span class="badge-human">100% Real Human Artists Only</span>
         </div>
       </div>
       <div class="header-actions">
-        <button id="openCrateBtn" type="button">Crate (<span id="crateCount">0</span>)</button>
+        <button id="openCollectionBtn" type="button">Collection (<span id="collectionCount">0</span>)</button>
         <button id="openClearBtn" class="btn-danger" type="button">Clear Data</button>
         <button id="openSettingsBtn" type="button">Settings</button>
       </div>
@@ -252,7 +248,8 @@
         </div>
       </div>
       <div class="input-row">
-        <input id="artistInput" type="text" placeholder="Add artist (e.g., Oasis, Portishead)..." maxlength="80" />
+        <input id="artistInput" type="text" list="artistSuggestions" autocomplete="off" placeholder="Add artist (e.g., Oasis, Portishead)..." maxlength="80" />
+        <datalist id="artistSuggestions"></datalist>
         <button id="addArtistBtn" type="button">Add</button>
       </div>
       <div id="selectedArtists" class="chips" aria-label="Selected artists"></div>
@@ -266,7 +263,8 @@
         <button id="toggleGenresBtn" class="btn-sm" type="button">Show 25</button>
       </div>
       <div class="input-row">
-        <input id="genreInput" type="text" placeholder="Add genre or scene (e.g., Trip-Hop, Britpop)..." maxlength="60" />
+        <input id="genreInput" type="text" list="genreSuggestions" autocomplete="off" placeholder="Add genre or scene (e.g., Trip-Hop, Britpop)..." maxlength="60" />
+        <datalist id="genreSuggestions"></datalist>
         <button id="addGenreBtn" type="button">Add</button>
       </div>
       <div id="selectedGenres" class="chips" aria-label="Selected genres"></div>
@@ -293,16 +291,11 @@
       <div id="statusBox" class="status" role="status" aria-live="polite"></div>
     </section>
 
-    <div class="view-bar" id="viewBar" style="display:none;">
+    <div class="results-head" id="resultsBar" style="display:none;">
       <strong id="resultsHeading">Discoveries</strong>
-      <div class="toggle-group">
-        <button id="viewCardsBtn" class="active" type="button">Cards</button>
-        <button id="viewMapBtn" type="button">Scene Map</button>
-      </div>
     </div>
 
     <div id="cardsGrid" class="grid"></div>
-    <div id="mapWrap"><svg id="sceneSvg" viewBox="0 0 800 480" role="img" aria-label="Scene map graph"></svg></div>
   </div>
 
   <!-- Clear Data Modal -->
@@ -312,7 +305,7 @@
         <h2 id="clearTitle">Clear Local Data</h2>
         <button class="btn-sm" data-close="clearOverlay" type="button">Close</button>
       </div>
-      <p class="muted">Choose what to wipe for profile <strong id="clearProfileLabel">default</strong>. Your Gemini API key and Crate stay intact unless you pick full wipe.</p>
+      <p class="muted">Choose what to wipe for profile <strong id="clearProfileLabel">default</strong>. Your Gemini API key and Collection stay intact unless you pick full wipe.</p>
       <div class="clear-grid">
         <button id="wipeBandsBtn" class="clear-option" type="button">
           <div>
@@ -331,14 +324,14 @@
         <button id="wipeBothBtn" class="clear-option" type="button">
           <div>
             <strong>Wipe Both (Bands &amp; Scene)</strong>
-            <small>Clears seed artists, genres, and current map/cards</small>
+            <small>Clears seed artists, genres, and current discoveries</small>
           </div>
           <span>Clear Both</span>
         </button>
         <button id="wipeEverythingBtn" class="clear-option btn-danger" type="button">
           <div>
             <strong>Wipe Everything</strong>
-            <small>Deletes seeds, genres, vibe, results, crate, history, and saved API key</small>
+            <small>Deletes seeds, genres, vibe, results, collection, history, and saved API key</small>
           </div>
           <span>Reset</span>
         </button>
@@ -354,7 +347,7 @@
         <button class="btn-sm" data-close="settingsOverlay" type="button">Close</button>
       </div>
       <p class="muted" style="margin-bottom:12px;">
-        Zero personal data is collected or shared. Each profile slot isolates its own localStorage state, seen history, crate, and BYOK Gemini key. No shared cache or other users' data is ever used.
+        Zero personal data is collected or shared. Each profile slot isolates its own localStorage state, seen history, collection, and BYOK Gemini key. No shared cache or other users' data is ever used.
       </p>
       <div class="field">
         <label for="profileInput">Isolated Profile Slot (for &lt;5-user sharing)</label>
@@ -386,7 +379,7 @@
         <input id="importBackupFile" type="file" accept=".json,application/json" style="display:none;" />
         <button id="wipeAllBtn" class="btn-danger" type="button">Wipe All Data</button>
       </div>
-      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.4</p>
+      <p id="settingsVersionMeta" class="muted" style="margin-top:14px;">Build: v1.2.7</p>
     </div>
   </div>
 
@@ -415,22 +408,30 @@
     </div>
   </div>
 
-  <!-- Saved Crate Drawer -->
-  <aside id="crateDrawer" class="drawer" aria-label="Saved Crate">
+  <!-- Saved Collection Drawer -->
+  <aside id="collectionDrawer" class="drawer" aria-label="Saved Collection">
     <div class="modal-head">
-      <h2>Saved Crate</h2>
-      <button id="closeCrateBtn" class="btn-sm" type="button">Close</button>
+      <h2>Saved Collection</h2>
+      <button id="closeCollectionBtn" class="btn-sm" type="button">Close</button>
     </div>
-    <p class="muted" style="margin-bottom:12px;">Stored locally for profile <strong id="crateProfileLabel">default</strong>.</p>
-    <div id="crateList"></div>
+    <p class="muted" style="margin-bottom:10px;">Stored locally for profile <strong id="collectionProfileLabel">default</strong>.</p>
+    <div class="collection-controls">
+      <input id="collectionSearchInput" type="text" placeholder="Filter artist, track..." autocomplete="off" />
+      <select id="collectionSortSelect" aria-label="Sort collection">
+        <option value="recent">Recent</option>
+        <option value="artist-asc">Artist A–Z</option>
+        <option value="artist-desc">Artist Z–A</option>
+      </select>
+    </div>
+    <div id="collectionList"></div>
   </aside>
 
   <script>
     (() => {
       'use strict';
 
-      const APP_VERSION = 'v1.2.4';
-      const STORE_VERSION = 6;
+      const APP_VERSION = 'v1.2.7';
+      const STORE_VERSION = 9;
       const STORE_PREFIX = 'scenescout_v1_state_';
       const ACTIVE_PROFILE_KEY = 'scenescout_active_profile';
       const MAX_SEEN_HISTORY = 120;
@@ -546,7 +547,7 @@
         genres: [],
         mode: 'branch',
         vibe: '',
-        crate: [],
+        collection: [],
         seenHistory: [],
         apiKey: '',
         model: DEFAULT_MODEL,
@@ -557,8 +558,9 @@
       let expandArtists = false;
       let expandGenres = false;
       let parsedImport = [];
-      let currentView = 'cards';
       let quickShuffleSeed = 0;
+      let collectionQuery = '';
+      let collectionSort = 'recent';
       let clearUndoTimer = null;
       let activeScoutController = null;
       let activeScoutTimer = null;
@@ -570,7 +572,7 @@
         if ($('appVersionBadge')) $('appVersionBadge').textContent = APP_VERSION;
         if ($('settingsVersionMeta')) $('settingsVersionMeta').textContent = `Build: ${APP_VERSION} · Profile: ${activeProfile}`;
         if ($('clearProfileLabel')) $('clearProfileLabel').textContent = activeProfile;
-        if ($('crateProfileLabel')) $('crateProfileLabel').textContent = activeProfile;
+        if ($('collectionProfileLabel')) $('collectionProfileLabel').textContent = activeProfile;
       }
 
       function loadState(profile) {
@@ -580,6 +582,9 @@
           if (!raw) return { ...defaultState };
           const parsed = JSON.parse(raw);
           const savedModel = typeof parsed.model === 'string' ? parsed.model : DEFAULT_MODEL;
+          const rawCollection = Array.isArray(parsed.collection)
+            ? parsed.collection
+            : (Array.isArray(parsed.crate) ? parsed.crate : []);
           return {
             schemaVersion: STORE_VERSION,
             appVersion: APP_VERSION,
@@ -587,7 +592,7 @@
             genres: Array.isArray(parsed.genres) ? parsed.genres.slice(0, 40) : [],
             mode: ['tight', 'branch', 'wildcard'].includes(parsed.mode) ? parsed.mode : 'branch',
             vibe: typeof parsed.vibe === 'string' ? parsed.vibe.slice(0, 160) : '',
-            crate: Array.isArray(parsed.crate) ? parsed.crate.slice(0, 200) : [],
+            collection: rawCollection.slice(0, 200),
             seenHistory: Array.isArray(parsed.seenHistory) ? parsed.seenHistory.slice(0, MAX_SEEN_HISTORY) : [],
             apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
             model: VALID_MODELS.includes(savedModel) ? savedModel : DEFAULT_MODEL,
@@ -614,9 +619,11 @@
         activeProfile = clean;
         try { localStorage.setItem(ACTIVE_PROFILE_KEY, clean); } catch {}
         state = loadState(clean);
+        collectionQuery = '';
+        if ($('collectionSearchInput')) $('collectionSearchInput').value = '';
         syncVersionLabels();
         renderSelectors();
-        renderCrate();
+        renderCollection();
         renderResults();
         showStatus(`Switched to isolated profile "${clean}".`);
       }
@@ -699,6 +706,41 @@
         return scores;
       }
 
+      function populateAutofillLists() {
+        const artistList = $('artistSuggestions');
+        const genreList = $('genreSuggestions');
+        if (!artistList || !genreList) return;
+
+        const artistNames = new Map();
+        ARTIST_DB.forEach((a) => artistNames.set(a.name.toLowerCase(), a.name));
+        state.seeds.forEach((s) => { if (!artistNames.has(s.toLowerCase())) artistNames.set(s.toLowerCase(), s); });
+        state.collection.forEach((c) => {
+          if (c?.artist && !artistNames.has(c.artist.toLowerCase())) artistNames.set(c.artist.toLowerCase(), c.artist);
+        });
+
+        artistList.textContent = '';
+        Array.from(artistNames.values())
+          .sort((a, b) => a.localeCompare(b))
+          .forEach((name) => {
+            const opt = document.createElement('option');
+            opt.value = name;
+            artistList.appendChild(opt);
+          });
+
+        const genreNames = new Map();
+        ALL_GENRES.forEach((g) => genreNames.set(g.toLowerCase(), g));
+        state.genres.forEach((g) => { if (!genreNames.has(g.toLowerCase())) genreNames.set(g.toLowerCase(), g); });
+
+        genreList.textContent = '';
+        Array.from(genreNames.values())
+          .sort((a, b) => a.localeCompare(b))
+          .forEach((name) => {
+            const opt = document.createElement('option');
+            opt.value = name;
+            genreList.appendChild(opt);
+          });
+      }
+
       function makeChip(label, selected, onClick) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -727,14 +769,14 @@
         state.seeds.forEach((name) => {
           selA.appendChild(makeChip(name, true, () => {
             state.seeds = state.seeds.filter((s) => s !== name);
-            saveState(); renderSelectors(); renderSceneMap();
+            saveState(); renderSelectors(); populateAutofillLists();
           }));
         });
 
         state.genres.forEach((g) => {
           selG.appendChild(makeChip(g, true, () => {
             state.genres = state.genres.filter((x) => x !== g);
-            saveState(); renderSelectors();
+            saveState(); renderSelectors(); populateAutofillLists();
           }));
         });
 
@@ -789,12 +831,13 @@
 
         $('toggleArtistsBtn').textContent = expandArtists ? 'Collapse' : 'Show 25';
         $('toggleGenresBtn').textContent = expandGenres ? 'Collapse' : 'Show 25';
-        $('crateCount').textContent = String(state.crate.length);
+        $('collectionCount').textContent = String(state.collection.length);
 
         document.querySelectorAll('.dial-btn').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.mode === state.mode);
         });
         $('vibeInput').value = state.vibe;
+        populateAutofillLists();
       }
 
       function addSeed(raw) {
@@ -804,7 +847,6 @@
           state.seeds.push(name);
           saveState();
           renderSelectors();
-          renderSceneMap();
         }
       }
 
@@ -829,11 +871,10 @@
         const grid = $('cardsGrid');
         grid.textContent = '';
         if (!state.results.length) {
-          $('viewBar').style.display = 'none';
-          $('mapWrap').style.display = 'none';
+          $('resultsBar').style.display = 'none';
           return;
         }
-        $('viewBar').style.display = 'flex';
+        $('resultsBar').style.display = 'flex';
         $('resultsHeading').textContent = `Discoveries (${state.results.length})`;
 
         state.results.forEach((rec) => {
@@ -872,13 +913,13 @@
           const saveBtn = document.createElement('button');
           saveBtn.type = 'button';
           saveBtn.className = 'btn-sm';
-          const saved = state.crate.some((c) => c.artist.toLowerCase() === rec.artist.toLowerCase());
-          saveBtn.textContent = saved ? 'Saved' : '+ Crate';
+          const saved = state.collection.some((c) => c.artist.toLowerCase() === rec.artist.toLowerCase());
+          saveBtn.textContent = saved ? 'Saved' : '+ Collection';
           saveBtn.addEventListener('click', () => {
-            if (!state.crate.some((c) => c.artist.toLowerCase() === rec.artist.toLowerCase())) {
-              state.crate.unshift(rec);
+            if (!state.collection.some((c) => c.artist.toLowerCase() === rec.artist.toLowerCase())) {
+              state.collection.unshift(rec);
               saveState();
-              renderCrate();
+              renderCollection();
               renderSelectors();
               renderResults();
             }
@@ -888,102 +929,48 @@
           card.append(top, why, cue, links);
           grid.appendChild(card);
         });
-
-        renderSceneMap();
-        applyView();
       }
 
-      function renderSceneMap() {
-        const svg = $('sceneSvg');
-        svg.textContent = '';
-        const ns = 'http://www.w3.org/2000/svg';
-        const mk = (tag, attrs) => {
-          const el = document.createElementNS(ns, tag);
-          Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
-          return el;
-        };
-
-        function addWrappedText(text, x, y, maxChars, attrs, lineHeight = 12, centerVertically = false) {
-          const words = String(text || '').trim().split(/\s+/);
-          const lines = [];
-          let current = '';
-          words.forEach((word) => {
-            if (!current) current = word;
-            else if ((current + ' ' + word).length <= maxChars) current += ' ' + word;
-            else { lines.push(current); current = word; }
-          });
-          if (current) lines.push(current);
-          const startY = centerVertically ? y - ((lines.length - 1) * lineHeight) / 2 : y;
-          const t = mk('text', { ...attrs, x, y: startY });
-          lines.forEach((line, i) => {
-            const span = mk('tspan', { x, dy: i === 0 ? 0 : lineHeight });
-            span.textContent = line;
-            t.appendChild(span);
-          });
-          svg.appendChild(t);
-        }
-
-        const cx = 400, cy = 235;
-        const seeds = state.seeds.length ? state.seeds : ['Your Scene'];
-        const recs = state.results.slice(0, 6);
-        const seedRadius = seeds.length === 1 ? 0 : Math.min(115, 58 + seeds.length * 7);
-        const seedNodeR = seeds.length > 8 ? 20 : 25;
-
-        const seedNodes = seeds.map((name, i) => {
-          const angle = (Math.PI * 2 * i) / seeds.length - Math.PI / 2;
-          return { name, x: cx + Math.cos(angle) * seedRadius, y: cy + Math.sin(angle) * seedRadius };
-        });
-
-        const recNodes = recs.map((rec, i) => {
-          const angle = (Math.PI * 2 * i) / recs.length - Math.PI / 2;
-          return { rec, x: cx + Math.cos(angle) * 235, y: cy + Math.sin(angle) * 165 };
-        });
-
-        recNodes.forEach((rn, i) => {
-          const anchor = seedNodes[i % seedNodes.length];
-          svg.appendChild(mk('line', {
-            x1: anchor.x, y1: anchor.y, x2: rn.x, y2: rn.y,
-            stroke: '#3a3f50', 'stroke-width': 1.5, 'stroke-dasharray': '4 4'
-          }));
-        });
-
-        seedNodes.forEach((sn) => {
-          svg.appendChild(mk('circle', { cx: sn.x, cy: sn.y, r: seedNodeR, fill: '#e8a838' }));
-          addWrappedText(sn.name, sn.x, sn.y + 3, seeds.length > 8 ? 8 : 10,
-            { 'text-anchor': 'middle', fill: '#050507', 'font-size': seeds.length > 8 ? 8.5 : 9.5, 'font-weight': 700 }, 10, true);
-        });
-
-        recNodes.forEach((rn) => {
-          svg.appendChild(mk('circle', { cx: rn.x, cy: rn.y, r: 19, fill: '#171922', stroke: '#e8a838', 'stroke-width': 2 }));
-          addWrappedText(rn.rec.artist, rn.x, rn.y + 32, 16,
-            { 'text-anchor': 'middle', fill: '#f3f4f6', 'font-size': 11, 'font-weight': 600 }, 13, false);
-        });
-      }
-
-      function applyView() {
-        const cards = $('cardsGrid');
-        const map = $('mapWrap');
-        $('viewCardsBtn').classList.toggle('active', currentView === 'cards');
-        $('viewMapBtn').classList.toggle('active', currentView === 'map');
-        cards.style.display = currentView === 'cards' ? 'grid' : 'none';
-        map.style.display = currentView === 'map' ? 'block' : 'none';
-      }
-
-      function renderCrate() {
-        const list = $('crateList');
+      function renderCollection() {
+        const list = $('collectionList');
         list.textContent = '';
-        if (!state.crate.length) {
+
+        if (!state.collection.length) {
           const p = document.createElement('p');
           p.className = 'muted';
-          p.textContent = 'Your crate is empty. Save artists from your discoveries.';
+          p.textContent = 'Your collection is empty. Save artists from your discoveries.';
           list.appendChild(p);
           return;
         }
-        state.crate.forEach((item, idx) => {
+
+        const q = collectionQuery.trim().toLowerCase();
+        const rows = state.collection
+          .map((item, origIdx) => ({ item, origIdx }))
+          .filter(({ item }) => {
+            if (!q) return true;
+            const hay = `${item.artist || ''} ${item.startTrack || ''} ${item.connectionType || ''}`.toLowerCase();
+            return hay.includes(q);
+          });
+
+        if (collectionSort === 'artist-asc') {
+          rows.sort((a, b) => (a.item.artist || '').localeCompare(b.item.artist || ''));
+        } else if (collectionSort === 'artist-desc') {
+          rows.sort((a, b) => (b.item.artist || '').localeCompare(a.item.artist || ''));
+        }
+
+        if (!rows.length) {
+          const p = document.createElement('p');
+          p.className = 'muted';
+          p.textContent = `No saved artists match "${collectionQuery.trim()}".`;
+          list.appendChild(p);
+          return;
+        }
+
+        rows.forEach(({ item, origIdx }) => {
           const div = document.createElement('div');
-          div.className = 'crate-item';
+          div.className = 'collection-item';
           const head = document.createElement('div');
-          head.className = 'crate-item-head';
+          head.className = 'collection-item-head';
           const strong = document.createElement('strong');
           strong.textContent = item.artist;
           const actions = document.createElement('div');
@@ -998,8 +985,8 @@
           rmBtn.type = 'button'; rmBtn.className = 'btn-sm btn-danger';
           rmBtn.textContent = '×';
           rmBtn.addEventListener('click', () => {
-            state.crate.splice(idx, 1);
-            saveState(); renderCrate(); renderSelectors(); renderResults();
+            state.collection.splice(origIdx, 1);
+            saveState(); renderCollection(); renderSelectors(); renderResults();
           });
           actions.append(seedBtn, rmBtn);
           head.append(strong, actions);
@@ -1079,7 +1066,7 @@
         [
           ...state.seeds,
           ...state.results.map((r) => r.artist),
-          ...state.crate.map((c) => c.artist),
+          ...state.collection.map((c) => c.artist),
           ...(state.seenHistory || [])
         ].forEach((name) => {
           const clean = cleanText(name, 80);
@@ -1239,10 +1226,10 @@
         const prevResults = [...state.results];
 
         if (scope === 'bands') {
-          state.seeds = []; saveState(); renderSelectors(); renderSceneMap();
+          state.seeds = []; saveState(); renderSelectors();
           showStatus('Cleared seed bands.', false, prevSeeds.length ? {
             label: 'Undo', durationMs: 10000,
-            onUndo: () => { state.seeds = prevSeeds; saveState(); renderSelectors(); renderSceneMap(); showStatus('Restored seed bands.'); }
+            onUndo: () => { state.seeds = prevSeeds; saveState(); renderSelectors(); showStatus('Restored seed bands.'); }
           } : null);
         } else if (scope === 'scene') {
           state.genres = []; saveState(); renderSelectors();
@@ -1259,7 +1246,9 @@
         } else if (scope === 'everything') {
           localStorage.removeItem(storeKeyFor(activeProfile));
           state = { ...defaultState };
-          renderSelectors(); renderCrate(); renderResults();
+          collectionQuery = '';
+          if ($('collectionSearchInput')) $('collectionSearchInput').value = '';
+          renderSelectors(); renderCollection(); renderResults();
           showStatus(`Wiped all local data for profile "${activeProfile}".`);
         }
         $('clearOverlay').classList.remove('open');
@@ -1282,8 +1271,6 @@
 
       $('scoutBtn').addEventListener('click', scoutScene);
       $('cancelScoutBtn').addEventListener('click', cancelScout);
-      $('viewCardsBtn').addEventListener('click', () => { currentView = 'cards'; applyView(); });
-      $('viewMapBtn').addEventListener('click', () => { currentView = 'map'; applyView(); });
 
       $('openClearBtn').addEventListener('click', () => { syncClearCounts(); $('clearOverlay').classList.add('open'); });
       $('wipeBandsBtn').addEventListener('click', () => applyClearAction('bands'));
@@ -1323,7 +1310,7 @@
           profile: activeProfile,
           seeds: state.seeds,
           genres: state.genres,
-          crate: state.crate,
+          collection: state.collection,
           seenHistory: state.seenHistory,
           mode: state.mode,
           vibe: state.vibe
@@ -1343,11 +1330,14 @@
         reader.onload = () => {
           try {
             const obj = JSON.parse(String(reader.result));
+            const importedCollection = Array.isArray(obj.collection)
+              ? obj.collection
+              : (Array.isArray(obj.crate) ? obj.crate : null);
             if (Array.isArray(obj.seeds)) state.seeds = obj.seeds.slice(0, 60).map((s) => cleanText(s, 80));
             if (Array.isArray(obj.genres)) state.genres = obj.genres.slice(0, 40).map((g) => cleanText(g, 60));
-            if (Array.isArray(obj.crate)) state.crate = obj.crate.slice(0, 200);
+            if (importedCollection) state.collection = importedCollection.slice(0, 200);
             if (Array.isArray(obj.seenHistory)) state.seenHistory = obj.seenHistory.slice(0, MAX_SEEN_HISTORY).map((s) => cleanText(s, 80));
-            saveState(); renderSelectors(); renderCrate(); renderSceneMap();
+            saveState(); renderSelectors(); renderCollection();
             $('settingsOverlay').classList.remove('open');
             showStatus(`Backup restored locally for profile "${activeProfile}".`);
           } catch {
@@ -1382,8 +1372,16 @@
       $('importAddBtn').addEventListener('click', () => { parsedImport.forEach(addSeed); $('importOverlay').classList.remove('open'); });
       $('importReplaceBtn').addEventListener('click', () => { state.seeds = []; parsedImport.forEach(addSeed); $('importOverlay').classList.remove('open'); });
 
-      $('openCrateBtn').addEventListener('click', () => { renderCrate(); $('crateDrawer').classList.add('open'); });
-      $('closeCrateBtn').addEventListener('click', () => $('crateDrawer').classList.remove('open'));
+      $('openCollectionBtn').addEventListener('click', () => { renderCollection(); $('collectionDrawer').classList.add('open'); });
+      $('closeCollectionBtn').addEventListener('click', () => $('collectionDrawer').classList.remove('open'));
+      $('collectionSearchInput').addEventListener('input', (e) => {
+        collectionQuery = e.target.value;
+        renderCollection();
+      });
+      $('collectionSortSelect').addEventListener('change', (e) => {
+        collectionSort = e.target.value;
+        renderCollection();
+      });
 
       document.querySelectorAll('[data-close]').forEach((btn) => {
         btn.addEventListener('click', () => $(btn.dataset.close).classList.remove('open'));
@@ -1397,7 +1395,7 @@
 
       syncVersionLabels();
       renderSelectors();
-      renderCrate();
+      renderCollection();
       renderResults();
     })();
   </script>
