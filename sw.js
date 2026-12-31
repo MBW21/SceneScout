@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scenescout-shell-v1.2.4';
+const CACHE_NAME = 'scenescout-shell-v1.2.7';
 const SHELL_ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {
